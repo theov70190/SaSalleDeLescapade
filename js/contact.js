@@ -267,31 +267,80 @@
   var confirmation = document.getElementById('booking-confirmation');
 
   if (form) {
-    form.addEventListener('submit', function(e) {
+    form.addEventListener('submit', async function(e) {
       e.preventDefault();
-      if (validateForm()) {
-        var prenom  = getValue('prenom');
-        var dateVal = getValue('date');
+      if (!validateForm()) {
+        var firstError = document.querySelector('.form-error.is-visible');
+        if (firstError) {
+          var group = firstError.closest('.form-group');
+          if (group) group.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+      }
+
+      var submitButton = form.querySelector('button[type="submit"]');
+      var submitError = document.getElementById('booking-submit-error');
+      if (submitError) {
+        submitError.textContent = '';
+        submitError.classList.remove('is-visible');
+      }
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.setAttribute('aria-busy', 'true');
+      }
+
+      var prenom = getValue('prenom');
+      var dateVal = getValue('date');
+
+      try {
+        var response = await fetch('/api/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prenom: prenom,
+            nom: getValue('nom'),
+            email: getValue('email'),
+            telephone: getValue('tel'),
+            typeEvenement: getValue('event-type'),
+            date: dateVal,
+            personnes: getValue('guests'),
+            formule: getRadioValue('formule'),
+            message: getValue('message'),
+            rgpd: isChecked('rgpd'),
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error("L'API de contact a répondu avec le statut " + response.status + ".");
+        }
+
         var confPrenom = document.getElementById('conf-prenom');
-        var confDate   = document.getElementById('conf-date');
+        var confDate = document.getElementById('conf-date');
         if (confPrenom) confPrenom.textContent = prenom;
         if (confDate && dateVal) {
           var parts = dateVal.split('-').map(Number);
-          var dt    = new Date(parts[0], parts[1] - 1, parts[2]);
+          var dt = new Date(parts[0], parts[1] - 1, parts[2]);
           confDate.textContent = dt.toLocaleDateString('fr-FR', {
             weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
           });
         }
+
         form.style.display = 'none';
         if (confirmation) {
           confirmation.classList.add('is-visible');
           confirmation.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
-      } else {
-        var firstError = document.querySelector('.form-error.is-visible');
-        if (firstError) {
-          var group = firstError.closest('.form-group');
-          if (group) group.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (error) {
+        console.error('Échec de l’envoi de la demande de réservation.', error);
+        if (submitError) {
+          submitError.textContent = 'L’envoi a échoué. Vérifiez votre connexion ou réessayez dans quelques instants.';
+          submitError.classList.add('is-visible');
+          submitError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      } finally {
+        if (submitButton) {
+          submitButton.disabled = false;
+          submitButton.removeAttribute('aria-busy');
         }
       }
     });
