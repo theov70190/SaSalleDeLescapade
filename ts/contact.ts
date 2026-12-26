@@ -4,7 +4,7 @@
  *   - Calendrier interactif avec dates disponibles / réservées
  *   - Synchronisation sélection calendrier → champ date du formulaire
  *   - Validation complète du formulaire
- *   - Message de confirmation simulé
+ *   - Envoi des demandes de réservation
  */
 
 (function (): void {
@@ -349,17 +349,56 @@
   document.querySelectorAll<HTMLInputElement>('input[name="formule"]').forEach((radio) => {
     radio.addEventListener('change', () => clearError('formule'));
   });
+  getField('rgpd')?.addEventListener('change', () => clearError('rgpd'));
 
   /* ── Soumission ── */
   const form         = document.getElementById('booking-form') as HTMLFormElement | null;
   const confirmation = document.getElementById('booking-confirmation');
 
-  form?.addEventListener('submit', (e: Event) => {
+  form?.addEventListener('submit', async (e: Event) => {
     e.preventDefault();
-    if (validateForm()) {
-      // Simulation d'envoi — remplacer par un vrai appel API
-      const prenom = getValue('prenom');
-      const dateVal = getValue('date');
+    if (!validateForm()) {
+      // Scroll vers la première erreur
+      const firstError = document.querySelector<HTMLElement>('.form-error.is-visible');
+      firstError?.closest('.form-group')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const submitError = document.getElementById('booking-submit-error');
+    if (submitError) {
+      submitError.textContent = '';
+      submitError.classList.remove('is-visible');
+    }
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.setAttribute('aria-busy', 'true');
+    }
+
+    const prenom = getValue('prenom');
+    const dateVal = getValue('date');
+
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prenom,
+          nom: getValue('nom'),
+          email: getValue('email'),
+          telephone: getValue('tel'),
+          typeEvenement: getValue('event-type'),
+          date: dateVal,
+          personnes: getValue('guests'),
+          formule: getRadioValue('formule'),
+          message: getValue('message'),
+          rgpd: isChecked('rgpd'),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`L'API de contact a répondu avec le statut ${response.status}.`);
+      }
 
       const confPrenom = document.getElementById('conf-prenom');
       const confDate   = document.getElementById('conf-date');
@@ -372,15 +411,23 @@
         confDate.textContent = dt.toLocaleDateString('fr-FR', opts);
       }
 
-      form.style.display     = 'none';
+      form.style.display = 'none';
       if (confirmation) {
         confirmation.classList.add('is-visible');
         confirmation.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-    } else {
-      // Scroll vers la première erreur
-      const firstError = document.querySelector<HTMLElement>('.form-error.is-visible');
-      firstError?.closest('.form-group')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (error) {
+      console.error('Échec de l’envoi de la demande de réservation.', error);
+      if (submitError) {
+        submitError.textContent = 'L’envoi a échoué. Vérifiez votre connexion ou réessayez dans quelques instants.';
+        submitError.classList.add('is-visible');
+        submitError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    } finally {
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.removeAttribute('aria-busy');
+      }
     }
   });
 
